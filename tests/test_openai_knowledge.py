@@ -68,6 +68,16 @@ def test_version_three_uses_current_backend_text_not_stale_search_snippet(pipeli
     assert 'Giờ khám từ 7 giờ đến 17 giờ.' not in prompt
 
 
+def test_version_four_uses_openai_retrieved_passage(pipeline):
+    rag, client = pipeline
+    rag.hosted_store.resolver.resolve.return_value = {
+        'file-test': dict(fileId='file-test', title='Giờ khám.txt', pipelineVersion=4, text=None)}
+    client.post.return_value['data'][0]['content'][0]['text'] = 'Giờ khám mới từ 8 giờ đến 18 giờ.'
+    rag.answer_question('Giờ khám?')
+    prompt = client.chat.completions.create.call_args.kwargs['messages'][0]['content']
+    assert 'Giờ khám mới từ 8 giờ đến 18 giờ.' in prompt
+
+
 def test_no_context_and_provider_failure_are_explicit(pipeline):
     rag, client = pipeline
     client.post.return_value = {'data': []}

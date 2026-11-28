@@ -37,3 +37,13 @@ def test_version_three_item_is_accepted(monkeypatch):
         json=[dict(fileId='file-new', pipelineVersion=3, text='Giờ khám: 08:00–18:00')])))
     assert resolver.resolve('vs_test', ['file-new'])['file-new']['pipelineVersion'] == 3
     resolver.close()
+
+
+def test_version_four_file_without_backend_chunk_text_is_accepted(monkeypatch):
+    monkeypatch.setenv('BACKEND_URL', 'https://backend.example')
+    monkeypatch.setenv('KNOWLEDGE_SERVICE_TOKEN', 'x' * 32)
+    resolver = KnowledgeResolver()
+    resolver._http = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200,
+        json=[dict(fileId='file-new', pipelineVersion=4, text=None)])))
+    assert resolver.resolve('vs_test', ['file-new'])['file-new']['pipelineVersion'] == 4
+    resolver.close()
