@@ -1,6 +1,8 @@
 from uuid import uuid4
 from types import SimpleNamespace
-from src.web.robot_api import information_destination, navigation_action
+from unittest.mock import Mock, patch
+from src.web.robot_api import (StaffReplyRequest, information_destination, navigation_action,
+                               natural_staff_reply, staff_interpretation)
 
 
 def test_wheelchair_answer_offers_reception_endpoint_only():
@@ -25,3 +27,37 @@ def test_room_location_offers_only_one_matching_current_endpoint():
 def test_location_question_uses_knowledge_before_navigation():
     question=SimpleNamespace(text='Phòng X-quang ở đâu?', destinations=[])
     assert navigation_action(question, SimpleNamespace(intent='ESCORT_REQUEST')) == (False,None)
+
+
+def test_staff_interpretation_uses_context_but_never_supplies_a_destination():
+    model=Mock(api_key='test')
+    model.get.return_value.chat.completions.create.return_value=SimpleNamespace(choices=[
+        SimpleNamespace(message=SimpleNamespace(content='{"intent":"NAVIGATE","staff_name":"Thanh","staff_type":"STAFF"}'))])
+    history=[SimpleNamespace(model_dump=lambda:dict(role='assistant',content='Nhân viên Thanh đang trực ở Phòng điều dưỡng.'))]
+    with patch('src.web.robot_api.navigation_client',model):
+        result=staff_interpretation(SimpleNamespace(text='Bạn dẫn tôi đến đó nhé',history=history))
+    assert result==dict(intent='NAVIGATE',staff_name='Thanh',staff_type='STAFF')
+    assert 'endpoint_id' not in result
+
+
+def test_staff_interpretation_ignores_unrelated_question():
+    model=Mock(api_key='test')
+    with patch('src.web.robot_api.navigation_client',model):
+        assert staff_interpretation(SimpleNamespace(text='Giá khám bao nhiêu?',history=[])) is None
+    model.get.assert_not_called()
+
+
+def test_staff_reply_uses_model_wording_only_when_room_fact_is_preserved():
+    provider=Mock(api_key='test')
+    provider.get.return_value.with_options.return_value=provider.get.return_value
+    provider.get.return_value.chat.completions.create.return_value=SimpleNamespace(choices=[
+        SimpleNamespace(finish_reason='stop',message=SimpleNamespace(
+            content='Dạ, nhân viên Thanh hiện đang trực ở Phòng điều dưỡng.'))])
+    query=StaffReplyRequest(question='Thanh ở đâu?',code='STAFF_NAVIGATION_READY',
+        factual_answer='Nhân viên Thanh đang trực tại Phòng điều dưỡng.',
+        destination_label='Phòng điều dưỡng',staff_name='Thanh')
+    with patch('src.web.robot_api.navigation_client',provider):
+        assert natural_staff_reply(query)=='Dạ, nhân viên Thanh hiện đang trực ở Phòng điều dưỡng.'
+        provider.get.return_value.chat.completions.create.return_value.choices[0].message.content=(
+            'Dạ, nhân viên Thanh đang trực ở Phòng thuốc.')
+        assert natural_staff_reply(query)==query.factual_answer
