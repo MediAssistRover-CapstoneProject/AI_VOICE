@@ -160,6 +160,33 @@ def test_navigation_sos_and_auth_keep_existing_routes(api_client):
     provider.post.assert_not_called()
 
 
+def test_staff_request_is_deferred_to_live_backend(api_client):
+    from src.web import robot_api as api
+    http, provider = api_client
+    with patch.object(api, 'staff_interpretation', return_value={
+            'intent':'NAVIGATE','staff_name':'Thanh','staff_type':'STAFF'}):
+        result=http.post('/api/robot/chat',json=question('Bạn dẫn tôi đến phòng của nhân viên Thanh'),
+                         headers=HEADERS).json()
+    assert result['answer_mode']=='staff_directory_request'
+    assert result['staff_query']['staff_name']=='Thanh'
+    assert result['action'] is None
+    provider.post.assert_not_called()
+
+
+def test_staff_reply_route_uses_verified_fact_instead_of_document_search(api_client):
+    from src.web import robot_api as api
+    http, provider = api_client
+    with patch.object(api,'natural_staff_reply',return_value='Dạ, Thanh đang ở Phòng điều dưỡng.') as phrase:
+        result=http.post('/api/robot/staff-reply',json={
+            'question':'Thanh ở đâu?',
+            'factual_answer':'Nhân viên Thanh đang trực tại Phòng điều dưỡng.',
+            'destination_label':'Phòng điều dưỡng','code':'STAFF_ON_DUTY'},headers=HEADERS)
+    assert result.status_code==200
+    assert result.json()['speech_text']=='Dạ, Thanh đang ở Phòng điều dưỡng.'
+    assert phrase.call_args.args[0].factual_answer=='Nhân viên Thanh đang trực tại Phòng điều dưỡng.'
+    provider.post.assert_not_called()
+
+
 def test_unpublished_search_results_never_reach_model(pipeline):
     rag, provider = pipeline
     rag.hosted_store.resolver.resolve.return_value = {}
