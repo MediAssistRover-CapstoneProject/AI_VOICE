@@ -40,11 +40,22 @@ def test_staff_interpretation_uses_context_but_never_supplies_a_destination():
     assert 'endpoint_id' not in result
 
 
-def test_staff_interpretation_ignores_unrelated_question():
+def test_staff_interpretation_lets_model_reject_unrelated_question():
     model=Mock(api_key='test')
+    model.get.return_value.chat.completions.create.return_value=SimpleNamespace(choices=[
+        SimpleNamespace(message=SimpleNamespace(content='{"intent":"NONE","staff_name":null,"staff_type":"STAFF"}'))])
     with patch('src.web.robot_api.navigation_client',model):
         assert staff_interpretation(SimpleNamespace(text='Giá khám bao nhiêu?',history=[])) is None
-    model.get.assert_not_called()
+    model.get.assert_called_once()
+
+
+def test_staff_interpretation_sends_natural_request_without_keyword_gate():
+    model=Mock(api_key='test')
+    model.get.return_value.chat.completions.create.return_value=SimpleNamespace(choices=[
+        SimpleNamespace(message=SimpleNamespace(content='{"intent":"NAVIGATE","staff_name":"Thanh","staff_type":"STAFF"}'))])
+    with patch('src.web.robot_api.navigation_client',model):
+        result=staff_interpretation(SimpleNamespace(text='Cho mình gặp chị Thanh nhé',history=[]))
+    assert result==dict(intent='NAVIGATE',staff_name='Thanh',staff_type='STAFF')
 
 
 def test_staff_reply_uses_model_wording_only_when_room_fact_is_preserved():
