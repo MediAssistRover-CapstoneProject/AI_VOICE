@@ -66,6 +66,14 @@ def test_generic_staff_question_is_not_a_named_employee_lookup():
         assert staff_interpretation(SimpleNamespace(text='Có nhân viên nào đang trực không?',history=[]))==dict(intent='ROSTER')
 
 
+def test_staff_count_is_live_data_even_when_question_mentions_hospital():
+    with patch('src.web.robot_api.navigation_client',Mock(api_key='')):
+        assert staff_interpretation(SimpleNamespace(
+            text='Trong bệnh viện có bao nhiêu nhân viên?',history=[]))==dict(intent='COUNT')
+        assert staff_interpretation(SimpleNamespace(
+            text='Có bao nhiêu nhân viên đang trực?',history=[]))==dict(intent='COUNT')
+
+
 def test_room_count_stays_on_live_catalog_when_model_returns_none():
     model=Mock(api_key='test')
     model.get.return_value.chat.completions.create.return_value=SimpleNamespace(choices=[

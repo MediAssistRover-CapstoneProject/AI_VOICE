@@ -198,6 +198,22 @@ def test_generic_roster_uses_current_backend_checkins(api_client):
     provider.post.assert_not_called()
 
 
+def test_staff_count_uses_backend_directory_not_document_search(api_client):
+    from src.web import robot_api as api
+    http,provider=api_client
+    with patch.object(api,'live_backend') as live:
+        live.catalog.return_value=dict(mapAvailable=True,rooms=[],endpoints=[])
+        live.staff_question.return_value=dict(recognized=True,code='STAFF_COUNT',
+            answer='Bệnh viện hiện có 5 nhân viên có hồ sơ hoạt động trong hệ thống.')
+        result=http.post('/api/robot/chat',json=question('Trong bệnh viện có bao nhiêu nhân viên?'),
+                         headers=HEADERS).json()
+    assert result['answer_mode']=='be_staff_duty'
+    assert '5 nhân viên' in result['speech_text']
+    assert result['sources'][0]['code']=='STAFF_COUNT'
+    live.staff_question.assert_called_once()
+    provider.post.assert_not_called()
+
+
 def test_room_count_uses_current_backend_catalog_without_document_search(api_client):
     from src.web import robot_api as api
     http, provider = api_client

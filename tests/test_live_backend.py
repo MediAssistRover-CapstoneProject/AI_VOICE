@@ -25,6 +25,8 @@ def test_voice_context_uses_existing_ai_service_credential_and_interaction_id():
         assert all(str(interaction_id) in request.url.path for request in seen)
         assert all(request.headers['X-Knowledge-Token']=='x'*32 for request in seen)
         assert '"staffIntent":"ROSTER"' in seen[1].content.decode()
+        backend.staff_question(interaction_id,'Có bao nhiêu nhân viên?',dict(intent='COUNT'))
+        assert '"staffIntent":"COUNT"' in seen[2].content.decode()
     finally:backend.close()
 
 
