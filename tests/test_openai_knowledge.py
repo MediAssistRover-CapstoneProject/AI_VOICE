@@ -147,12 +147,15 @@ def test_robot_answer_tts_contract_replay_and_health(api_client):
 
 
 def test_navigation_sos_and_auth_keep_existing_routes(api_client):
+    from src.web import robot_api as api
     http, provider = api_client
     assert http.post('/api/robot/chat', json=question('Giờ khám?')).status_code == 401
     destination = str(uuid4())
     request = question('Đưa tôi đến điểm A')
-    request['destinations'] = [dict(endpointId=destination, endpointCode='A', endpointName='A')]
-    result = http.post('/api/robot/chat', json=request, headers=HEADERS).json()
+    with patch.object(api,'live_backend') as live:
+        live.catalog.return_value=dict(mapAvailable=True,rooms=[],endpoints=[
+            dict(endpointId=destination,endpointCode='A',endpointName='A')])
+        result = http.post('/api/robot/chat', json=request, headers=HEADERS).json()
     assert result['action']['endpoint_id'] == destination
     result = http.post('/api/robot/chat', json=question('cứu tôi'), headers=HEADERS).json()
     assert result['intent'] == 'EMERGENCY_SOS'
@@ -160,16 +163,54 @@ def test_navigation_sos_and_auth_keep_existing_routes(api_client):
     provider.post.assert_not_called()
 
 
-def test_staff_request_is_deferred_to_live_backend(api_client):
+def test_staff_request_is_answered_by_ai_using_live_backend_fact(api_client):
     from src.web import robot_api as api
     http, provider = api_client
-    with patch.object(api, 'staff_interpretation', return_value={
+    endpoint=str(uuid4())
+    with patch.object(api,'live_backend') as live, patch.object(api, 'staff_interpretation', return_value={
             'intent':'NAVIGATE','staff_name':'Thanh','staff_type':'STAFF'}):
+        live.catalog.return_value=dict(mapAvailable=True,rooms=[],endpoints=[])
+        live.staff_question.return_value=dict(recognized=True,code='STAFF_NAVIGATION_READY',
+            answer='Nhân viên Thanh đang trực tại Phòng điều dưỡng.',staffName='Thanh',
+            endpointId=endpoint,destinationLabel='Phòng điều dưỡng')
         result=http.post('/api/robot/chat',json=question('Bạn dẫn tôi đến phòng của nhân viên Thanh'),
                          headers=HEADERS).json()
-    assert result['answer_mode']=='staff_directory_request'
-    assert result['staff_query']['staff_name']=='Thanh'
+    assert result['answer_mode']=='be_staff_duty'
+    assert 'Phòng điều dưỡng' in result['speech_text']
+    assert result['action']['endpoint_id']==endpoint
+    assert 'staff_query' not in result
+    provider.post.assert_not_called()
+
+
+def test_generic_roster_uses_current_backend_checkins(api_client):
+    from src.web import robot_api as api
+    http,provider=api_client
+    with patch.object(api,'live_backend') as live:
+        live.catalog.return_value=dict(mapAvailable=True,rooms=[],endpoints=[])
+        live.staff_question.return_value=dict(recognized=True,code='STAFF_ROSTER',
+            answer='Hiện tại có 1 nhân viên đang trực: Thanh ở Phòng điều dưỡng.')
+        result=http.post('/api/robot/chat',json=question('Có ai đang trực trong bệnh viện?'),
+                         headers=HEADERS).json()
+    assert result['answer_mode']=='be_staff_duty'
+    assert 'Thanh ở Phòng điều dưỡng' in result['speech_text']
     assert result['action'] is None
+    live.staff_question.assert_called_once()
+    provider.post.assert_not_called()
+
+
+def test_room_count_uses_current_backend_catalog_without_document_search(api_client):
+    from src.web import robot_api as api
+    http, provider = api_client
+    request=question('Có bao nhiêu phòng trên bản đồ?')
+    with patch.object(api,'live_backend') as live:
+        live.catalog.return_value=dict(mapAvailable=True,
+            endpoints=[dict(endpointId=str(uuid4()),roomCode=f'R{i}',roomName=f'Phòng {i}')
+                       for i in range(10)],
+            rooms=[dict(roomCode=f'R{i}',roomName=f'Phòng {i}') for i in range(11)])
+        result=http.post('/api/robot/chat',json=request,headers=HEADERS).json()
+    assert result['answer_mode']=='live_map_catalog'
+    assert '11 phòng' in result['answer']
+    assert result['sources']==[]
     provider.post.assert_not_called()
 
 

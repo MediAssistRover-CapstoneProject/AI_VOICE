@@ -244,14 +244,14 @@ def test_source_answer_is_spoken_without_demo_prefix(client, monkeypatch):
     monkeypatch.setattr(api, 'published', None)
     monkeypatch.setattr(api, 'vector_store_id', '')
     with patch.object(api.rag, 'answer_question', return_value={
-        'answer': 'Trong mô hình demo, Phòng tiêm chủng ở tầng hai.',
+        'answer': 'Trong mô hình demo, giờ tiêm chủng là 08:00.',
         'answer_mode': 'generated',
         'sources': [{'source': 'Tài liệu demo', 'score': 0.9}],
         'timings_ms': {},
     }):
-        result = http.post('/api/robot/chat', json=body('Phòng tiêm chủng ở đâu?'), headers=HEADERS)
+        result = http.post('/api/robot/chat', json=body('Giờ tiêm chủng là mấy giờ?'), headers=HEADERS)
     assert result.status_code == 200
-    assert result.json()['speech_text'] == 'Phòng tiêm chủng ở tầng hai.'
+    assert result.json()['speech_text'] == 'giờ tiêm chủng là 08:00.'
     assert result.json()['sources'][0]['source'] == 'Tài liệu demo'
 
 
