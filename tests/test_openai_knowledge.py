@@ -214,6 +214,23 @@ def test_staff_count_uses_backend_directory_not_document_search(api_client):
     provider.post.assert_not_called()
 
 
+def test_staff_names_followup_uses_active_directory_not_duty_or_pdf(api_client):
+    from src.web import robot_api as api
+    http,provider=api_client
+    with patch.object(api,'live_backend') as live:
+        live.catalog.return_value=dict(mapAvailable=True,rooms=[],endpoints=[])
+        live.staff_question.return_value=dict(recognized=True,code='STAFF_DIRECTORY',
+            answer='Bệnh viện hiện có 2 nhân viên trong danh sách: Nguyễn Thanh, Trần Trung.')
+        result=http.post('/api/robot/chat',json=question('Tên của từng nhân viên.'),
+                         headers=HEADERS).json()
+    assert result['answer_mode']=='be_staff_duty'
+    assert result['speech_text']=='Bệnh viện hiện có 2 nhân viên trong danh sách: Nguyễn Thanh, Trần Trung.'
+    assert result['sources'][0]['code']=='STAFF_DIRECTORY'
+    assert result['action'] is None
+    assert live.staff_question.call_args.args[2]==dict(intent='DIRECTORY_LIST')
+    provider.post.assert_not_called()
+
+
 def test_room_count_uses_current_backend_catalog_without_document_search(api_client):
     from src.web import robot_api as api
     http, provider = api_client

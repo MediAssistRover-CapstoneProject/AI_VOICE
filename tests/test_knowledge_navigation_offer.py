@@ -1,6 +1,7 @@
 from uuid import uuid4
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+import pytest
 from src.web.robot_api import (StaffReplyRequest, information_destination, map_catalog_answer, navigation_action,
                                natural_staff_reply, staff_interpretation)
 
@@ -72,6 +73,34 @@ def test_staff_count_is_live_data_even_when_question_mentions_hospital():
             text='Trong bệnh viện có bao nhiêu nhân viên?',history=[]))==dict(intent='COUNT')
         assert staff_interpretation(SimpleNamespace(
             text='Có bao nhiêu nhân viên đang trực?',history=[]))==dict(intent='COUNT')
+
+
+@pytest.mark.parametrize('question,expected',[
+    ('Tên của từng nhân viên.', 'DIRECTORY_LIST'),
+    ('Liệt kê các nhân viên trong bệnh viện', 'DIRECTORY_LIST'),
+    ('Danh sách nhân viên là gì?', 'DIRECTORY_LIST'),
+    ('Kể tên tất cả nhân viên', 'DIRECTORY_LIST'),
+    ('Những nhân viên nào có trong bệnh viện?', 'DIRECTORY_LIST'),
+    ('Tên của từng bác sĩ', 'DIRECTORY_LIST'),
+    ('Danh sách nhân viên đang trực', 'ROSTER'),
+    ('Có ai đang trực trong bệnh viện?', 'ROSTER'),
+    ('Có bao nhiêu nhân viên trong bệnh viện?', 'COUNT'),
+    ('Có bao nhiêu nhân viên đang trực?', 'COUNT'),
+])
+def test_staff_directory_count_and_roster_phrasings_use_live_data(question,expected):
+    with patch('src.web.robot_api.navigation_client',Mock(api_key='')):
+        assert staff_interpretation(SimpleNamespace(text=question,history=[]))==dict(intent=expected)
+
+
+def test_model_can_resolve_followup_without_repeating_employee_word():
+    model=Mock(api_key='test')
+    model.get.return_value.chat.completions.create.return_value=SimpleNamespace(choices=[
+        SimpleNamespace(message=SimpleNamespace(content='{"intent":"DIRECTORY_LIST","staff_name":null}'))])
+    history=[SimpleNamespace(model_dump=lambda:dict(role='assistant',
+        content='Bệnh viện hiện có 5 nhân viên có hồ sơ hoạt động trong hệ thống.'))]
+    with patch('src.web.robot_api.navigation_client',model):
+        assert staff_interpretation(SimpleNamespace(text='Họ tên từng người là gì?',history=history))==dict(
+            intent='DIRECTORY_LIST')
 
 
 def test_room_count_stays_on_live_catalog_when_model_returns_none():

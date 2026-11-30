@@ -187,6 +187,13 @@ def live_query_fallback(text, destinations=None):
     plain=normalized(text)
     if re.search(r'\b(?:bao nhieu|may|so luong|tong so)\s+(?:nhan vien|bac si)\b',plain):
         return dict(intent='COUNT')
+    if re.search(r'\b(?:nhan vien|bac si)\b',plain) and (
+            re.search(r'\b(?:danh sach|liet ke|ke ten|doc ten)(?: ten)? (?:tat ca |toan bo |cac |nhung )?(?:nhan vien|bac si)\b',plain)
+            or re.search(r'\bten (?:cua )?(?:tung|cac|nhung|tat ca|toan bo) (?:nhan vien|bac si)\b',plain)
+            or re.search(r'\b(?:nhung|cac|tat ca|toan bo) (?:nhan vien|bac si) nao\b',plain)
+            or re.search(r'\b(?:nhan vien|bac si) nao (?:co|lam viec|o) (?:trong )?benh vien\b',plain)
+            or re.search(r'\bten (?:nhan vien|bac si)$',plain)):
+        return dict(intent='ROSTER' if re.search(r'\b(?:truc|check in)\b',plain) else 'DIRECTORY_LIST')
     if re.search(r'\b(?:ai|nhan vien nao|bac si nao) (?:dang )?truc\b',plain):
         return dict(intent='ROSTER')
     if re.search(r'\b(?:bao nhieu|may|so luong) (?:cai )?(?:phong|diem den|khu vuc)\b',plain):
@@ -226,7 +233,7 @@ def staff_interpretation(q):
             **completion_options(intent_model,180,temperature=0,effort='none'),
             messages=[{'role':'system','content':
                 'Identify live hospital staff and map questions in Vietnamese or English. '
-                'Return JSON only: {"intent":"LOCATION|NAVIGATE|EXISTENCE|DUTY|ROSTER|COUNT|'
+                'Return JSON only: {"intent":"LOCATION|NAVIGATE|EXISTENCE|DUTY|ROSTER|COUNT|DIRECTORY_LIST|'
                 'ROOM_COUNT|ROOM_LIST|DESTINATION_COUNT|DESTINATION_LIST|ROOM_LOOKUP|NONE",'
                 '"staff_name":string|null,"staff_type":"STAFF|DOCTOR",'
                 '"endpoint_id":string|null}. '
@@ -237,6 +244,10 @@ def staff_interpretation(q):
                 '"nhân viên nào" as a person\'s name. '
                 'COUNT asks how many staff or doctors the hospital has; distinguish the '
                 'active directory from the number currently on duty. Return staff_name null. '
+                'DIRECTORY_LIST asks for names of all active staff or doctors in the hospital, '
+                'including follow-up requests such as "Tên của từng nhân viên" after a count. '
+                'It does not require anyone to be on duty; return staff_name null. '
+                'Use ROSTER only when asking who is currently on duty or checked in. '
                 'ROOM_COUNT and ROOM_LIST ask how many or which rooms are in the hospital '
                 'or on the current map; the live map catalog is the available scope. '
                 'DESTINATION_COUNT and DESTINATION_LIST ask about map destinations. '
@@ -256,7 +267,8 @@ def staff_interpretation(q):
         decision=json.loads(response.choices[0].message.content)
         intent=decision.get('intent')
         name=decision.get('staff_name')
-        if intent in ('ROOM_COUNT','ROOM_LIST','DESTINATION_COUNT','DESTINATION_LIST','ROSTER','COUNT'):
+        if intent in ('ROOM_COUNT','ROOM_LIST','DESTINATION_COUNT','DESTINATION_LIST',
+                      'ROSTER','COUNT','DIRECTORY_LIST'):
             return dict(intent=intent)
         if intent=='ROOM_LOOKUP':
             target=decision.get('endpoint_id')
@@ -904,7 +916,7 @@ def chat(q:Question,response:Response,authorization:str|None=Header(default=None
                 answer_mode='live_data_unavailable'
             else:
                 answer=staff_result['answer']
-                if staff_query['intent'] not in ('ROSTER','COUNT'):
+                if staff_query['intent'] not in ('ROSTER','COUNT','DIRECTORY_LIST'):
                     answer=natural_staff_reply(StaffReplyRequest(question=q.text,code=staff_result['code'],
                         factual_answer=answer,destination_label=staff_result.get('destinationLabel'),
                         staff_name=staff_result.get('staffName'),history=q.history))

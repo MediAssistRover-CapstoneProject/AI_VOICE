@@ -27,6 +27,8 @@ def test_voice_context_uses_existing_ai_service_credential_and_interaction_id():
         assert '"staffIntent":"ROSTER"' in seen[1].content.decode()
         backend.staff_question(interaction_id,'Có bao nhiêu nhân viên?',dict(intent='COUNT'))
         assert '"staffIntent":"COUNT"' in seen[2].content.decode()
+        backend.staff_question(interaction_id,'Tên của từng nhân viên',dict(intent='DIRECTORY_LIST'))
+        assert '"staffIntent":"DIRECTORY_LIST"' in seen[3].content.decode()
     finally:backend.close()
 
 

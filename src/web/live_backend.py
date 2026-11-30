@@ -48,7 +48,7 @@ class LiveBackend:
 
     def staff_question(self, interaction_id, question, staff_query):
         body={'question':question}
-        if staff_query.get('intent') in ('ROSTER','COUNT'):
+        if staff_query.get('intent') in ('ROSTER','COUNT','DIRECTORY_LIST'):
             body['staffIntent']=staff_query['intent']
         elif staff_query.get('staff_name'):
             body['staffName']=staff_query['staff_name']
