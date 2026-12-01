@@ -29,6 +29,12 @@ def test_voice_context_uses_existing_ai_service_credential_and_interaction_id():
         assert '"staffIntent":"COUNT"' in seen[2].content.decode()
         backend.staff_question(interaction_id,'Tên của từng nhân viên',dict(intent='DIRECTORY_LIST'))
         assert '"staffIntent":"DIRECTORY_LIST"' in seen[3].content.decode()
+        room_id=str(uuid4())
+        backend.staff_question(interaction_id,'Bác sĩ nào đang trực tại đây?',
+                               dict(intent='ROOM_ROSTER',room_id=room_id,staff_type='DOCTOR'))
+        assert '"staffIntent":"ROOM_ROSTER"' in seen[4].content.decode()
+        assert '"staffType":"DOCTOR"' in seen[4].content.decode()
+        assert ('"roomId":"'+room_id+'"') in seen[4].content.decode()
     finally:backend.close()
 
 

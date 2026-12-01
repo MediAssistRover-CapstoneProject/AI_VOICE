@@ -34,7 +34,7 @@ _PATTERNS: list[tuple[re.Pattern, str, float]] = [
     (re.compile(r"(đường|lối|hướng).*(đi|đến|tới|vào)", re.I), "ESCORT_REQUEST", 0.85),
 
     # ── Emergency / SOS ──
-    (re.compile(r"(cứu tôi|giúp tôi|tôi bị ngã|ngất|đau ngực|khó thở|chảy máu|tai nạn|khẩn cấp)", re.I), "EMERGENCY_SOS", 0.98),
+    (re.compile(r"(cứu tôi|gọi cấp cứu|tôi bị ngã|ngất|đau ngực|khó thở|chảy máu|tai nạn|khẩn cấp)", re.I), "EMERGENCY_SOS", 0.98),
     (re.compile(r"(?<!phòng\s)(?<!khoa\s)\bcấp cứu\b", re.I), "EMERGENCY_SOS", 0.95),
 
     # ── Hospital information queries ──
@@ -53,7 +53,7 @@ _PATTERNS: list[tuple[re.Pattern, str, float]] = [
     (re.compile(r"(xin chào|chào bạn|chào robot)", re.I), "GREETING", 0.85),
 
     # ── Farewell ──
-    (re.compile(r"(tạm biệt|cảm ơn|cám ơn|bye|goodbye|hẹn gặp lại)", re.I), "FAREWELL", 0.90),
+    (re.compile(r"^(?:tạm biệt|(?:cảm|cám) ơn|bye|goodbye|hẹn gặp lại)(?: (?:bạn|robot|mar|nhé|ạ|nha))*[\s.!?]*$", re.I), "FAREWELL", 0.90),
 
     # ── Robot status ──
     (re.compile(r"(bạn là|robot|tên (bạn|gì)|bạn có thể|giúp được gì)", re.I), "SELF_INTRO", 0.80),

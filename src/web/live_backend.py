@@ -48,11 +48,15 @@ class LiveBackend:
 
     def staff_question(self, interaction_id, question, staff_query):
         body={'question':question}
-        if staff_query.get('intent') in ('ROSTER','COUNT','DIRECTORY_LIST'):
+        if staff_query.get('intent') in ('ROSTER','COUNT','DIRECTORY_LIST','ROOM_ROSTER','DUTY_POLICY'):
             body['staffIntent']=staff_query['intent']
         elif staff_query.get('staff_name'):
             body['staffName']=staff_query['staff_name']
             body['staffIntent']=staff_query['intent']
+        if staff_query.get('staff_type') in ('STAFF','DOCTOR'):
+            body['staffType']=staff_query['staff_type']
+        if staff_query.get('intent')=='ROOM_ROSTER' and staff_query.get('room_id'):
+            body['roomId']=staff_query['room_id']
         result=self._request('POST',interaction_id,'staff-questions',body)
         if (type(result.get('recognized')) is not bool or not isinstance(result.get('code'),str)
                 or result['recognized'] and (not isinstance(result.get('answer'),str)

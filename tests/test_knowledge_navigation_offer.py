@@ -2,7 +2,7 @@ from uuid import uuid4
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import pytest
-from src.web.robot_api import (StaffReplyRequest, information_destination, map_catalog_answer, navigation_action,
+from src.web.robot_api import (Message, StaffReplyRequest, information_destination, map_catalog_answer, navigation_action,
                                natural_staff_reply, staff_interpretation)
 
 
@@ -64,15 +64,15 @@ def test_generic_staff_question_is_not_a_named_employee_lookup():
     model.get.return_value.chat.completions.create.return_value=SimpleNamespace(choices=[
         SimpleNamespace(message=SimpleNamespace(content='{"intent":"DUTY","staff_name":"nhân viên nào","staff_type":"STAFF"}'))])
     with patch('src.web.robot_api.navigation_client',model):
-        assert staff_interpretation(SimpleNamespace(text='Có nhân viên nào đang trực không?',history=[]))==dict(intent='ROSTER')
+        assert staff_interpretation(SimpleNamespace(text='Có nhân viên nào đang trực không?',history=[]))==dict(intent='ROSTER',staff_type='STAFF')
 
 
 def test_staff_count_is_live_data_even_when_question_mentions_hospital():
     with patch('src.web.robot_api.navigation_client',Mock(api_key='')):
         assert staff_interpretation(SimpleNamespace(
-            text='Trong bệnh viện có bao nhiêu nhân viên?',history=[]))==dict(intent='COUNT')
+            text='Trong bệnh viện có bao nhiêu nhân viên?',history=[]))==dict(intent='COUNT',staff_type='STAFF')
         assert staff_interpretation(SimpleNamespace(
-            text='Có bao nhiêu nhân viên đang trực?',history=[]))==dict(intent='COUNT')
+            text='Có bao nhiêu nhân viên đang trực?',history=[]))==dict(intent='COUNT',staff_type='STAFF')
 
 
 @pytest.mark.parametrize('question,expected',[
@@ -89,7 +89,48 @@ def test_staff_count_is_live_data_even_when_question_mentions_hospital():
 ])
 def test_staff_directory_count_and_roster_phrasings_use_live_data(question,expected):
     with patch('src.web.robot_api.navigation_client',Mock(api_key='')):
-        assert staff_interpretation(SimpleNamespace(text=question,history=[]))==dict(intent=expected)
+        result=staff_interpretation(SimpleNamespace(text=question,history=[]))
+        assert result['intent']==expected
+        assert 'staff_name' not in result
+
+
+def test_shift_scope_is_not_a_name_and_room_scope_uses_catalog_id():
+    room=dict(roomId=str(uuid4()),roomName='Phòng điều dưỡng')
+    for text, expected in [
+        ('Có ai đg trực trong bệnh viện?',dict(intent='ROSTER')),
+        ('Có nhân viên trong bệnh viện đang trực không?',dict(intent='ROSTER',staff_type='STAFF')),
+        ('Nhân viên Trọng đang trực không?',dict(intent='DUTY',staff_name='trong',staff_type='STAFF')),
+        ('Ở Phòng điều dưỡng hiện có ai đang trực không?',dict(intent='ROOM_ROSTER',room_id=room['roomId'])),
+        ('Bác sĩ Thanh đang ở phòng nào?',dict(intent='LOCATION',staff_name='thanh',staff_type='DOCTOR')),
+        ('Nhân viên Thanh với nhân viên Trung ai đang trực?',dict(intent='STAFF_CLARIFY',clarification='multiple')),
+    ]:
+        with patch('src.web.robot_api.navigation_client',Mock(api_key='')):
+            assert staff_interpretation(SimpleNamespace(text=text,history=[],rooms=[room]))==expected
+
+
+def test_named_followup_retains_location_across_one_explicit_pronoun_turn():
+    history=[Message(role='user',content='Có nhân viên Thanh không?'),
+             Message(role='assistant',content='Có nhân viên Thanh trong bệnh viện.'),
+             Message(role='user',content='Chị ấy đang ở phòng nào vậy?'),
+             Message(role='assistant',content='Thanh đang trực ở Phòng điều dưỡng.')]
+    with patch('src.web.robot_api.navigation_client',Mock(api_key='')):
+        assert staff_interpretation(SimpleNamespace(text='Còn Trung thì sao?',history=history))==dict(
+            intent='LOCATION',staff_name='trung',staff_type='STAFF')
+        history.append(Message(role='user',content='Phòng nhận thuốc mở cửa mấy giờ?'))
+        assert staff_interpretation(SimpleNamespace(text='Còn Trung thì sao?',history=history)) is None
+
+
+@pytest.mark.parametrize('previous,followup,expected_intent,expected_role',[
+    ('Bác sĩ An đang trực không?','Còn Trung thì sao?','DUTY','DOCTOR'),
+    ('Có nhân viên Thanh không?','Còn bác sĩ Trung thì sao?','EXISTENCE','DOCTOR'),
+    ('Dẫn tôi đến phòng của bác sĩ An','Còn Trung thì sao?','LOCATION','DOCTOR'),
+])
+def test_named_followup_preserves_role_and_duty_but_never_navigation(previous,followup,expected_intent,expected_role):
+    history=[Message(role='user',content=previous)]
+    with patch('src.web.robot_api.navigation_client',Mock(api_key='')):
+        assert staff_interpretation(SimpleNamespace(text=followup,history=history))==dict(
+            intent=expected_intent,staff_name='trung',staff_type=expected_role)
+        assert staff_interpretation(SimpleNamespace(text='Còn Giờ mở cửa thì sao?',history=history)) is None
 
 
 def test_model_can_resolve_followup_without_repeating_employee_word():

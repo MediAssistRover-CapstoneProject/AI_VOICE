@@ -227,7 +227,33 @@ def test_staff_names_followup_uses_active_directory_not_duty_or_pdf(api_client):
     assert result['speech_text']=='Bệnh viện hiện có 2 nhân viên trong danh sách: Nguyễn Thanh, Trần Trung.'
     assert result['sources'][0]['code']=='STAFF_DIRECTORY'
     assert result['action'] is None
-    assert live.staff_question.call_args.args[2]==dict(intent='DIRECTORY_LIST')
+    assert live.staff_question.call_args.args[2]==dict(intent='DIRECTORY_LIST',staff_type='STAFF')
+    provider.post.assert_not_called()
+
+
+@pytest.mark.parametrize('text,expected_mode,expected_end',[
+    ('Đừng đưa tôi tới Phòng điều dưỡng.','navigation_declined',False),
+    ('Tôi không muốn bạn dẫn đến phòng của nhân viên Thanh.','navigation_declined',False),
+    ('Bạn thử chỉ chỗ Phòng điều dưỡng cho tôi, đừng chạy nhé.','navigation_declined',False),
+    ('Đã tới Phòng điều dưỡng rồi hả?','navigation_status_unavailable',False),
+    ('Bạn đi chậm lại để tôi theo kịp được không?','navigation_control_unavailable',False),
+    ('Dừng dẫn đường giúp tôi.','navigation_control_unavailable',False),
+    ('Thôi, kết thúc giúp tôi.','scripted',True),
+    ('Không, tôi không cần giúp thêm nữa.','scripted',True),
+])
+def test_no_navigation_action_or_false_status_for_non_motion_requests(api_client,text,expected_mode,expected_end):
+    from src.web import robot_api as api
+    http, provider=api_client
+    room=dict(roomId=str(uuid4()),roomName='Phòng điều dưỡng')
+    with patch.object(api,'live_backend') as live:
+        live.catalog.return_value=dict(mapAvailable=True,rooms=[room],
+            endpoints=[dict(room,endpointId=str(uuid4()),endpointName=room['roomName'])])
+        result=http.post('/api/robot/chat',json=question(text),headers=HEADERS).json()
+    assert result['answer_mode']==expected_mode
+    assert result['action'] is None
+    assert result['end_session'] is expected_end
+    assert result['intent']!='EMERGENCY_SOS'
+    live.staff_question.assert_not_called()
     provider.post.assert_not_called()
 
 
