@@ -198,6 +198,39 @@ def catalog_matches(text, entries, keys):
         for start,end,found in matches)]
 
 
+def destination_matches(text, entries, *, exact=False):
+    """A shared room label selects its configured primary. Distinct endpoint labels stay distinct."""
+    def label(value):
+        return re.sub(r'\b(ngoai cua|truoc cua) phong\b', r'\1', words(str(value or '')))
+
+    spoken=label(text)
+    hits=[]
+    for point in entries or []:
+        room=label(point.get('roomName'))
+        short=room.removeprefix('phong ')
+        room_names={room, short, short.replace(' ',''), label(point.get('roomCode'))}
+        endpoint_name=label(point.get('endpointName'))
+        names=room_names | {label(point.get('endpointCode')),endpoint_name}
+        if ' ' in short:
+            names.add(re.sub(r'(?<!\w)'+re.escape(short)+r'(?!\w)',short.replace(' ',''),endpoint_name))
+        for name in names:
+            if not name or (len(name)<2 and not exact):continue
+            if exact and name!=spoken:continue
+            for match in re.finditer(r'(?<!\w)'+re.escape(name)+r'(?!\w)',spoken):
+                hits.append((match.span(),point,name in room_names))
+    spans={span for span,_,_ in hits}
+    longest={s for s in spans if not any(t!=s and t[0]<=s[0] and s[1]<=t[1] for t in spans)}
+    hits=[(point,is_room) for span,point,is_room in hits if span in longest]
+    matches=list({p['endpointId']:p for p,_ in hits}.values())
+    unspecified_door=any(not any(a<=m.start() and m.end()<=b for a,b in longest)
+                         for m in re.finditer(r'\b(?:ngoai cua|ben ngoai|truoc cua|sau cua|cua sau|cua truoc)\b',spoken))
+    if len(matches)>1 and not unspecified_door and all(is_room for _,is_room in hits):
+        rooms={p.get('roomId') for p in matches}
+        primary=[p for p in matches if p.get('roomDefaultEndpoint') is True]
+        if len(rooms)==1 and None not in rooms and len(primary)==1:return primary
+    return matches
+
+
 def person_name(plain):
     matches=[]
     for person in re.finditer(
@@ -320,16 +353,16 @@ def live_query_fallback(text, destinations=None, rooms=None, history=None):
         return dict(intent='DESTINATION_LIST' if 'diem den' in plain else 'ROOM_LIST')
     if re.search(r'\b(?:danh sach|liet ke|ke ten|cho toi biet)\b',plain) and re.search(r'\b(?:diem do|nhung diem|cac diem|diem den)\b',plain):
         return dict(intent='DESTINATION_LIST')
-    if re.search(r'\b(?:doi|chuyen) sang\b',plain):
-        matched=catalog_matches(text,destinations,('roomName','endpointName','roomCode','endpointCode'))
+    change_target=re.search(r'\b(?:doi|chuyen) sang\b',plain)
+    if change_target or any(phrase in plain for phrase in ('o dau','nam dau','cho nao','co phong','co diem den')):
+        matched=destination_matches(text,destinations)
         if len(matched)==1:
-            return dict(intent='ROOM_LOOKUP',endpoint_id=matched[0].get('endpointId'))
-        return dict(intent='ROOM_LOOKUP',match_status='ambiguous' if matched else 'no_match')
-    if any(phrase in plain for phrase in ('o dau','nam dau','cho nao','co phong','co diem den')):
-        matched=catalog_matches(text,destinations,('roomName','endpointName'))
-        if len(matched)==1:
-            return dict(intent='ROOM_LOOKUP',endpoint_id=matched[0].get('endpointId'))
-        if matched or re.search(r'\b(?:phong|diem den|nha ve sinh)\b',plain):
+            target=matched[0]
+            query=dict(intent='ROOM_LOOKUP',endpoint_id=target['endpointId'])
+            if target.get('roomId') and sum(p.get('roomId')==target['roomId'] for p in destinations)>1:
+                query['endpoint_specific']=True
+            return query
+        if change_target or matched or re.search(r'\b(?:phong|diem den|nha ve sinh)\b',plain):
             return dict(intent='ROOM_LOOKUP',match_status='ambiguous' if matched else 'no_match')
     return None
 
@@ -341,6 +374,9 @@ def staff_interpretation(q):
     certain=live_query_fallback(q.text,destinations,rooms,q.history)
     if certain:
         return certain
+    label=endpoint_destination(q.text)
+    if label and destination_matches(label,destinations,exact=True):
+        return None  # An explicit map destination is resolved by navigation_action.
     if not navigation_client.api_key:
         return None
     try:
@@ -471,7 +507,8 @@ def map_catalog_answer(query, destinations, catalog_rooms=None, *, map_available
         if query.get('match_status')=='no_match':
             return 'Tôi không tìm thấy phòng hoặc điểm đến đó trên bản đồ hiện tại.',None
         return 'Bạn vui lòng nói rõ tên phòng hoặc điểm đến trên bản đồ hiện tại.',None
-    label=str(target.get('roomName') or target.get('endpointName') or target.get('endpointCode') or '').strip()
+    label=str(target.get('endpointName') if query.get('endpoint_specific') and target.get('endpointName')
+              else target.get('roomName') or target.get('endpointName') or target.get('endpointCode') or '').strip()
     same_room=[p for p in points if (p.get('roomCode') or p.get('roomName'))
                ==(target.get('roomCode') or target.get('roomName'))]
     if not offer:
@@ -538,13 +575,9 @@ def navigation_action(q,intent):
         try:identity=str(UUID(p.get('endpointId','')))
         except (ValueError,TypeError,AttributeError):continue
         fields={k:str(p[k])[:160] for k in ('endpointCode','endpointName','roomCode','roomName') if p.get(k)}
-        candidates.append(dict(endpointId=identity,**fields))
-    if label:
-        matched=[p for p in candidates if any(normalized(p.get(k,''))==normalized(label) for k in ('endpointCode','endpointName','roomCode','roomName'))]
-        if len(matched)==1:
-            p=matched[0];return True,dict(kind='NAVIGATE',endpoint_id=p['endpointId'],destination_label=p.get('endpointName') or p['endpointCode'])
-        if len(matched)>1:return True,None
-    matched=catalog_matches(q.text,candidates,('endpointName','endpointCode','roomName','roomCode'))
+        candidates.append(dict(endpointId=identity,roomId=p.get('roomId'),roomDefaultEndpoint=p.get('roomDefaultEndpoint') is True,**fields))
+    matched=destination_matches(label,candidates,exact=True) if label else []
+    if not matched:matched=destination_matches(q.text,candidates)
     if len(matched)>1:return True,None
     if len(matched)==1:
         p=matched[0]
@@ -1133,7 +1166,7 @@ def chat(q:Question,response:Response,authorization:str|None=Header(default=None
             intent.intent='ESCORT_REQUEST'
             answer_mode='navigation_proposal'
             action=proposed
-            matches=catalog_matches(q.text,live_q.destinations,('endpointName','endpointCode','roomName','roomCode'))
+            matches=destination_matches(q.text,live_q.destinations)
             if action:
                 answer=f"Bạn có muốn tôi dẫn đến {action['destination_label']} không?"
             elif not live_catalog.get('mapAvailable'):

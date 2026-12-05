@@ -13,7 +13,7 @@ def words(text):
 
 _MOVEMENT = r'(?:dan|dua|chay|di|di chuyen|toi|den|navigate|guide|take|move|go)'
 _DECLINE = re.compile(
-    r'\b(?:dung|khong (?:muon|can|dong y)|khong the)\s+'
+    r'\bkhong (?:dan|dua|di chuyen)\b|\b(?:dung|khong (?:muon|can|dong y)|khong the)\s+'
     r'(?:(?:ban|robot|mar|toi|minh|duoc)\s+){0,3}'+_MOVEMENT+r'\b'
     r'|\b(?:do not|don t|never|no need to)\s+'+_MOVEMENT+r'\b'
     r'|^(?:khong|thoi)(?: (?:a|nhe|cam on))?$'
